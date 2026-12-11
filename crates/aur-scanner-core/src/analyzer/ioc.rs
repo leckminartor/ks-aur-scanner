@@ -6,6 +6,7 @@
 //! catching hijacks that otherwise look clean.
 
 use super::SecurityAnalyzer;
+use super::metadata::base_pkgname;
 use crate::error::Result;
 use crate::rules::informational_lines;
 use crate::textutil::deobfuscate_text;
@@ -138,6 +139,109 @@ impl SecurityAnalyzer for IocAnalyzer {
     async fn analyze(&self, context: &AnalysisContext) -> Result<Vec<Finding>> {
         let mut findings = Vec::new();
 
+        // [MED-4 + LOW-4 review fix] Wholly-fake, banned AUR package names
+        // (typosquat waves like the October 2026 `marchos1as` uploads) must
+        // fire even when the PKGBUILD content is otherwise clean — that wave
+        // shipped the byte-identical legitimate upstream tarball with the
+        // payload in the committed .install file. Previously `aur_packages`
+        // indicators were only consulted by the installed-packages system
+        // scan and the `ioc` query command, so a `pkgname=yyay` never raised
+        // an IOC during a `scan`/`check`/`install` pre-build pass.
+        //
+        // Only names actually present in the DB go through the (cheap but
+        // non-trivial) per-line token scan, and comment/informational lines
+        // are blanked via the same masker scan_file uses so the reported
+        // line points at executable context (masking preserves line
+        // numbering).
+        let aur_candidates: Vec<&String> = context
+            .pkgbuild
+            .pkgname
+            .iter()
+            .filter(|p| {
+                // [M-2 review fix] suffix-normalised: `yyay-bin`/`paur-git` must
+                // not bypass the banned-name IOC via a -bin/-git variant.
+                self.db.match_aur_package(p).is_some()
+                    || base_pkgname(p)
+                        .and_then(|b| self.db.match_aur_package(&b))
+                        .is_some()
+            })
+            .collect();
+        if !aur_candidates.is_empty() {
+            let masked = mask_informational(&context.pkgbuild.raw_content);
+            for pn in aur_candidates {
+                let direct = self.db.match_aur_package(pn);
+                let via_base = direct.is_none()
+                    && base_pkgname(pn)
+                        .and_then(|b| self.db.match_aur_package(&b))
+                        .is_some();
+                let campaign = direct
+                    .or_else(|| {
+                        base_pkgname(pn).and_then(|b| self.db.match_aur_package(&b))
+                    })
+                    .map(String::from)
+                    .unwrap_or_default();
+                let variant_note = if via_base {
+                    " (matched via banned base name through a -bin/-git suffix)"
+                        .to_string()
+                } else {
+                    String::new()
+                };
+                let hit_line = masked
+                    .lines()
+                    .enumerate()
+                    .find(|(_, line)| {
+                        line.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+                            .any(|tok| tok == pn.as_str())
+                    })
+                    .map(|(i, _)| i + 1);
+                if !campaign.is_empty() {
+                    let campaign_name = self
+                        .db
+                        .campaign(campaign.as_str())
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| campaign.to_string());
+                    findings.push(Finding {
+                        id: "IOC-001".to_string(),
+                        severity: Severity::Critical,
+                        category: Category::MaliciousCode,
+                        title: format!(
+                            "Known IOC: malicious AUR package '{}' (campaign: {}){}",
+                            pn, campaign_name, variant_note
+                        ),
+                        description: format!(
+                            "The package name '{}' matches a wholly-fake, banned malicious \
+                             AUR package name from campaign '{}'{}. The October 2026 typosquat \
+                             wave used exactly this shape: near-miss names of trusted tools \
+                             carrying a clean, checksum-passing upstream tarball with the \
+                             payload in a committed .install scriptlet.",
+                            pn, campaign_name, variant_note
+                        ),
+                        location: Location {
+                            file: context.file_path.clone(),
+                            line: hit_line,
+                            column: None,
+                            snippet: None,
+                        },
+                        recommendation:
+                            "Do NOT build. This package name is a known-banned malicious \
+                             upload. Treat a host that installed it as compromised and rotate \
+                             credentials. Note: the name was banned and deleted from the AUR; \
+                             if the package under this name was (re-)registered recently, \
+                             still verify the maintainer account before judging a \
+                             re-registration as legitimate."
+                                .to_string(),
+                        cwe_id: Some("CWE-506".to_string()),
+                        metadata: serde_json::json!({
+                            "ioc_kind": "AurPackage",
+                            "ioc_value": pn,
+                            "campaign": campaign,
+                            "context": context.file_path.to_string_lossy(),
+                        }),
+                    });
+                }
+            }
+        }
+
         self.scan_file(
             context,
             &context.file_path,
@@ -233,6 +337,90 @@ mod tests {
     use crate::parser::{PkgbuildParser, StaticParser};
     use crate::types::ScanConfig;
     use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn flags_banned_aur_pkgname_even_with_clean_content() {
+        // The October 2026 wave: pkgname=yyay with a byte-identical
+        // legitimate upstream and NO suspicious content beyond the name —
+        // the aur_packages IOC must fire in the scan flow, not only in the
+        // system scan.
+        let pkgbuild = StaticParser::new()
+            .parse("pkgname=yyay\npkgver=1\npkgrel=1\n")
+            .unwrap();
+        let context = AnalysisContext {
+            pkgbuild,
+            install_script: None,
+            hook_file: None,
+            config: ScanConfig::default(),
+            file_path: PathBuf::from("PKGBUILD"),
+        };
+        let db = Arc::new(IocDatabase::embedded());
+        let got = IocAnalyzer::new(db.clone()).analyze(&context).await.unwrap();
+        // [MED-3 review fix] exactly ONE AurPackage finding — a later change
+        // that also routes aur_packages through scan_content must not double
+        // report.
+        assert_eq!(
+            got.iter()
+                .filter(|f| f.metadata["ioc_kind"] == "AurPackage")
+                .count(),
+            1,
+            "exactly one AurPackage IOC expected: {got:?}"
+        );
+        // Line number should point at the executable pkgname line.
+        let f = got
+            .iter()
+            .find(|f| f.metadata["ioc_kind"] == "AurPackage")
+            .unwrap();
+        assert_eq!(f.location.line, Some(1));
+    }
+
+    #[tokio::test]
+    async fn legitimate_aur_pkgname_does_not_fire_aur_ioc() {
+        // [MED-3 review fix] negative: the real yay must never trip the
+        // aur_packages IOC path.
+        let pkgbuild = StaticParser::new()
+            .parse("pkgname=yay\npkgver=1\npkgrel=1\n")
+            .unwrap();
+        let context = AnalysisContext {
+            pkgbuild,
+            install_script: None,
+            hook_file: None,
+            config: ScanConfig::default(),
+            file_path: PathBuf::from("PKGBUILD"),
+        };
+        let db = Arc::new(IocDatabase::embedded());
+        let got = IocAnalyzer::new(db).analyze(&context).await.unwrap();
+        assert!(
+            !got.iter().any(|f| f.metadata["ioc_kind"] == "AurPackage"),
+            "legit pkgname must not fire AurPackage IOC: {got:?}"
+        );
+    }
+
+    // [MED-4 review fix] The AurPackage line search must use the same
+    // informational masker as scan_content: a comment line that merely
+    // mentions the name must not steal the reported line from the real,
+    // executable pkgname line (masking preserves line numbering — an
+    // unmasked scan would report line 1, the comment).
+    #[tokio::test]
+    async fn aur_pkgname_line_prefers_executable_over_comment_mention() {
+        let pkgbuild = StaticParser::new()
+            .parse("# pkgname=yyay is banned\npkgname=yyay\npkgver=1\npkgrel=1\n")
+            .unwrap();
+        let context = AnalysisContext {
+            pkgbuild,
+            install_script: None,
+            hook_file: None,
+            config: ScanConfig::default(),
+            file_path: PathBuf::from("PKGBUILD"),
+        };
+        let db = Arc::new(IocDatabase::embedded());
+        let got = IocAnalyzer::new(db).analyze(&context).await.unwrap();
+        let f = got
+            .iter()
+            .find(|f| f.metadata["ioc_kind"] == "AurPackage")
+            .expect("banned pkgname must fire");
+        assert_eq!(f.location.line, Some(2));
+    }
 
     #[tokio::test]
     async fn flags_npm_payload_in_pkgbuild() {

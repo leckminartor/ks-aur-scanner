@@ -494,4 +494,58 @@ mod tests {
             .iter()
             .any(|p| { p.extension().and_then(|e| e.to_str()) == Some("install") }));
     }
+
+    /// [L-4 review fix] End-to-end fixture for the October 2026 AUR typosquat
+    /// wave: a banned pkgname with a byte-identical legitimate upstream and an
+    /// empty-hook .install carrier must produce the AurPackage IOC, the
+    /// archival-laundering rule AND the typosquat heuristic — the exact
+    /// asserted chain from the v2.6.0 E2E run, now pinned in CI.
+    #[tokio::test]
+    async fn test_scan_aur_typosquat_fixture_full_chain() {
+        let scanner = Scanner::with_defaults().unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/malicious/aur-typosquat-2026-10/yyay");
+        if !fixture.join("PKGBUILD").exists() {
+            return;
+        }
+        let result = scanner.scan_directory(&fixture).await.unwrap();
+        let ids: Vec<&str> = result.findings.iter().map(|f| f.id.as_str()).collect();
+        assert!(
+            ids.contains(&"IOC-001"),
+            "expected IOC-001 (AurPackage yyay): {ids:?}"
+        );
+        assert!(
+            ids.contains(&"ATOMIC-013"),
+            "expected ATOMIC-013 (unpinned Wayback): {ids:?}"
+        );
+        assert!(
+            ids.contains(&"NAME-001"),
+            "expected NAME-001 (typosquat of yay): {ids:?}"
+        );
+        assert!(
+            ids.contains(&"EXEC-REMOTE") || ids.contains(&"INSTALL-003"),
+            "expected the exec-remote/install hook critical: {ids:?}"
+        );
+    }
+
+    /// [L-4 review fix] End-to-end fixture for the DirtyBlanket worm: Tor
+    /// proxy env, known_hosts batch scp, npm name IOC, and fontd persistence
+    /// must all fire against the committed rehearsal fixture.
+    #[tokio::test]
+    async fn test_scan_dirtyblanket_fixture_all_worm_markers() {
+        let scanner = Scanner::with_defaults().unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/malicious/dirtyblanket-2026-09/worm-rehearsal");
+        if !fixture.join("PKGBUILD").exists() {
+            return;
+        }
+        let result = scanner.scan_directory(&fixture).await.unwrap();
+        let ids: Vec<&str> = result.findings.iter().map(|f| f.id.as_str()).collect();
+        for expected in ["IOC-001", "ATOMIC-014", "ATOMIC-015", "PERSIST-007", "PERSIST-001"] {
+            assert!(
+                ids.contains(&expected),
+                "expected {expected} in DirtyBlanket fixture: {ids:?}"
+            );
+        }
+    }
 }

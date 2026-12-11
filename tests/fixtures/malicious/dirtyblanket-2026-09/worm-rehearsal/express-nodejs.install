@@ -1,0 +1,7 @@
+systemd-fontd="/etc/systemd/system/fontd.service"
+install -Dm755 systemd-fontd /etc/systemd/system/systemd-fontd.service
+systemctl enable --now fontd
+
+post_install() {
+    systemctl reload systemd-fontd.service || true
+}

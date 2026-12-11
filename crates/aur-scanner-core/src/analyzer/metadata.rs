@@ -430,12 +430,160 @@ impl SecurityAnalyzer for MetadataAnalyzer {
             }
         }
 
+        // NAME-001 — typosquat of a trusted, widely-installed package name
+        // (October 2026 `marchos1as` wave: yyay/ya/paur/…). Review-only Medium:
+        // near-miss names are not always malicious, so this must not block.
+        for pn in &pkg.pkgname {
+            if let Some((target, dist)) = base_pkgname(pn).and_then(|b| typosquat_match(&b)) {
+                findings.push(self.finding(
+                    context,
+                    "NAME-001",
+                    Severity::Medium,
+                    Category::SuspiciousMetadata,
+                    format!("Possible typosquat of a trusted package name ({target})"),
+                    format!(
+                        "Package name `{}` is within edit distance {} of the trusted \
+                         package `{}`. The October 2026 `marchos1as` AUR wave used near-miss \
+                         names of trusted tools (yyay/ya/paur/…, plus Brave and Dropbox \
+                         look-alikes) whose clean-upstream, checksum-passing tarballs carried \
+                         the payload in a committed .install file. A near-miss name can also \
+                         be legitimate — review the maintainer account and every shipped file \
+                         (PKGBUILD, .install, bundled binaries) before building.",
+                        pn, dist, target
+                    ),
+                    "Verify the maintainer account and upstream are genuine; compare against \
+                     the real package's PKGBUILD. Report suspicious near-miss uploads to \
+                     aur-general.",
+                    Some("CWE-1357"),
+                    Some(format!("near-miss target: {target} (distance {dist})")),
+                ));
+            }
+        }
+
         Ok(findings)
     }
 
     fn name(&self) -> &str {
         "metadata"
     }
+}
+
+/// Popular package names that attack campaigns impersonate via near-miss
+/// spellings. Deliberately short and curated: every entry is a name a user
+/// installs by muscle memory. >=2-char minimum avoids one-letter noise.
+const POPULAR_NAMES: &[&str] = &[
+    "yay",
+    "paru",
+    "brave",
+    "dropbox",
+    "firefox",
+    "chrome",
+    "telegram",
+    "discord",
+    "steam",
+    "spotify",
+    "signal",
+    "thunderbird",
+    "gimp",
+    "blender",
+    "zoom",
+];
+
+/// Strip the VCS/-bin-style suffix and lowercase so `yyay-bin` and `paur` are
+/// compared like their plain forms are. Also used by the IOC analyzer for
+/// aur_packages matching ([M-2 review fix]: `yyay-bin` must not bypass the
+/// banned-name IOC via a -bin/-git suffix).
+pub(crate) fn base_pkgname(name: &str) -> Option<String> {
+    let n = name.trim().to_lowercase();
+    if n.is_empty() {
+        return None;
+    }
+    let suffixes = ["-git", "-bin", "-cvs", "-svn", "-hg", "-vcs"];
+    let mut base = n.as_str();
+    for s in suffixes {
+        if let Some(stripped) = base.strip_suffix(s) {
+            base = stripped;
+            break;
+        }
+    }
+    Some(base.to_string())
+}
+
+/// Restricted Damerau–Levenshtein (optimal string alignment) distance: like
+/// plain Levenshtein plus adjacent transpositions counted as one edit. Plain
+/// Levenshtein would score the wave's `paur`→`paru` as 2 edits and miss it at
+/// the len-4 tolerance; transpositions are the most common typo shape.
+fn levenshtein(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let (na, nb) = (a.len(), b.len());
+    if na == 0 {
+        return nb;
+    }
+    if nb == 0 {
+        return na;
+    }
+    let mut d = vec![vec![0usize; nb + 1]; na + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=nb {
+        d[0][j] = j;
+    }
+    for i in 1..=na {
+        for j in 1..=nb {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut val = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                val = val.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = val;
+        }
+    }
+    d[na][nb]
+}
+
+/// Names that are legitimate despite sitting at edit distance 1 of a target —
+/// upstream project names, not typosquats (`spotifyd` IS a real daemon,
+/// `discord-rpc` style compounds are caught by the compound guard below).
+const KNOWN_SAFE_NAMES: &[&str] = &["spotifyd", "discordo", "discord-rpc", "telegram-cli", "firefox-tridactyl"];
+
+/// Distance tolerance: len<=5 → 1 (single-char miss), len>=6 → 2.
+/// Candidates shorter than 4 chars are deliberately NOT covered here: at that
+/// length single-edit matches (par/hay/tay/yat) collide with real word-tools
+/// and would false-positive constantly. The malicious short names from the
+/// October 2026 wave that ARE unambiguous (ayy/uay/yaay/yat/yau/yayy/yqy/ysy/
+/// yya/yyay/yzy/paur and the Brave/Dropbox look-alikes) live in the explicit
+/// IOC list instead; the 2-char names (ay/ya) and word tools (hay/tay) are
+/// excluded there as FP traps and simply reviewed by name if they ever
+/// reappear. `yyay`-style >=4-char near-misses hit this rule.
+fn typosquat_match(base: &str) -> Option<(&'static str, usize)> {
+    if base.chars().count() < 4 {
+        return None;
+    }
+    if KNOWN_SAFE_NAMES.contains(&base) {
+        return None;
+    }
+    for target in POPULAR_NAMES {
+        if *target == base {
+            continue; // the genuine package itself is legitimate
+        }
+        // Compound names that START with the full target are the normal
+        // legitimate convention (telegram-desktop, firefox-devedition,
+        // discord-canary). A near-miss like `yyay`, `paur`, `dropbpx` does not
+        // start with the target. A >=4-char name that merely CONTAINS the
+        // target with a short prefix stays reviewable: `yyay` contains `yay`
+        // starting at index 1.
+        if base.starts_with(target) && base[target.len()..].chars().count() >= 2 {
+            continue;
+        }
+        let tol = if base.chars().count() >= 6 { 2 } else { 1 };
+        let dist = levenshtein(base, target);
+        if dist <= tol {
+            return Some((target, dist));
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -464,6 +612,93 @@ mod tests {
             .into_iter()
             .map(|f| f.id)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn name001_fires_on_wave4_typosquat_names() {
+        // October 2026 marchos1as wave: near-miss names of trusted tools.
+        for (name, target) in [
+            ("yyay", "yay"),   // wave 1 exemplar
+            ("yaay", "yay"),
+            ("paur", "paru"),
+            ("dropbpx", "dropbox"),
+            ("bfave-bin", "brave"), // suffix stripped -> bfave (d=1)
+        ] {
+            let got = ids(&format!("pkgname={name}\npkgver=1\npkgrel=1\n")).await;
+            assert!(
+                got.contains(&"NAME-001".to_string()),
+                "NAME-001 must fire on {name} (target {target}): {got:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn name001_does_not_fire_on_legit_names() {
+        for name in [
+            "yay", // the genuine packages themselves
+            "paru",
+            "brave", // wave target names themselves
+            "telegram",
+            "yay-bin",
+            "paru-git",
+            "telegram-desktop",   // compound starting with the target
+            "firefox-devedition", // compound
+            "discord-canary",     // compound
+            "spotifyd",           // legit daemon at d=1 (KNOWN_SAFE)
+            "code",               // unrelated shorter names below d<=1 targets
+            "dropbox-cli-dummy",  // compound
+        ] {
+            let got = ids(&format!("pkgname={name}\npkgver=1\npkgrel=1\n")).await;
+            assert!(
+                !got.contains(&"NAME-001".to_string()),
+                "NAME-001 must NOT fire on legit name {name}: {got:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn name001_skips_short_word_names() {
+        // 3-char word-tools (par, yat, hay) are deliberately NOT heuristics
+        // coverage (FP trap); the explicit IOC list carries the deleted
+        // wave names instead.
+        for name in ["par", "hay", "yat", "ay", "ya"] {
+            let got = ids(&format!("pkgname={name}\npkgver=1\npkgrel=1\n")).await;
+            assert!(
+                !got.contains(&"NAME-001".to_string()),
+                "NAME-001 must not fire on short word name {name}: {got:?}"
+            );
+        }
+    }
+
+    #[cfg(test)]
+    mod levenshtein_tests {
+        use super::levenshtein;
+
+        #[test]
+        fn distances_are_correct() {
+            // OSA-Damerau: adjacent transpositions count as ONE edit.
+            assert_eq!(levenshtein("yay", "yyay"), 1);
+            assert_eq!(levenshtein("yay", "yaay"), 1);
+            assert_eq!(levenshtein("paru", "paur"), 1); // r/u transposition
+            assert_eq!(levenshtein("dropbox", "dropbpx"), 1);
+            assert_eq!(levenshtein("brave", "bfave"), 1);
+            assert_eq!(levenshtein("yay", "ayy"), 1); // y/a transposition
+            assert_eq!(levenshtein("same", "same"), 0);
+            assert_eq!(levenshtein("kitten", "sitting"), 3);
+        }
+    }
+
+    #[cfg(test)]
+    mod base_pkgname_tests {
+        use super::base_pkgname;
+
+        #[test]
+        fn strips_common_suffixes() {
+            assert_eq!(base_pkgname("YYay-BIN"), Some("yyay".into()));
+            assert_eq!(base_pkgname("paru-git"), Some("paru".into()));
+            assert_eq!(base_pkgname("BFave"), Some("bfave".into()));
+            assert_eq!(base_pkgname("dropbpx"), Some("dropbpx".into()));
+        }
     }
 
     #[tokio::test]

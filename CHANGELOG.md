@@ -4,6 +4,69 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-11
+
+### Added — Wave-4-Kampagnen-Abdeckung (DirtyBlanket-Wurm + Okt-2026-Typosquat-Welle)
+
+Recherche-Stand 11.12.2026: Zwei Angriffskampagnen seit August 2026 sind jetzt
+vollständig abgedeckt — der npm-**SSH/AUR-Wurm „DirtyBlanket"** (29.09.2026, SafeDep;
+modifizierter CHAOS-RAT mit randomisierten Keys als Fake-systemd-„fontd", C2 über
+Tor-Proxy-Env, Laundering über unpinned `web.archive.org`-Snapshots, Ausbreitung über
+gestohlene SSH-Keys via `known_hosts`, npm-Tokens und AUR-`.install`-Poisoning) und
+die **„marchos1as"-Typosquat-Welle** im AUR (13./14.10.2026; gebannte Near-Miss-Klone
+von yay/paru/Brave/Dropbox mit byte-identischem legitimen Tarball und dem Payload
+top-level in der committed `.install`-Datei).
+
+- **ATOMIC-013** — Archival-laundered payload delivery: unpinned Wayback-Umleitung
+  (`/web/https://`, percent-encoded `/web/https%3a%2f%2f`, Wildcard `/web/*/`),
+  Wayback-Staging-API (`archive.org/wayback/available`), andere Read-Only-Archive
+  (archive.ph/today, Memento-Aggregator) und Executing jedes Wayback-Inhalts — auch
+  pinned (pinned-Snapshot-Download bleibt legitimer Dead-Upstream-Rescue, FP-arm).
+- **ATOMIC-014** — Tor-tunnelled proxy env: Proxy-Variablen auf lokale Tor-Ports
+  (905x / 9150/9151), curl-`--socks5[-hostname]`-Formen, Tor-Bootstrap
+  (`SocksPort 905x`, `tor -f …`) in Build/Install-Scriptlets; ORPort 9001 bewusst
+  NICHT abgedeckt (legitime Relay-Fläche).
+- **ATOMIC-015** — SSH-Wurm-Ausbreitung via known_hosts: Kommandopositions-Anchor
+  (ssh/scp + Space/Quote), Pipeline-Formen inkl. `xargs -I{}`, for-/while-Loops,
+  `ssh_known_hosts`; Hygiene-Formen (`ssh-keygen -R`, `install … /etc/ssh/known_hosts`,
+  `ssh-copy-id`) feuern bewusst NICHT.
+- **PERSIST-007** — DirtyBlanket-RAT-Persistenz als systemd-„Font Rendering Service"
+  (`systemd-fontd`-Literal oder Description-Phrase; bare `fontd.service`-Unit ohne
+  Kontext bleibt PERSIST-006/Files-IOC-Sache).
+- **NAME-001** — Typosquat-Heuristik (Medium, review-only): OSA-Damerau-Edit-Distanz
+  gegen 15 populäre Toolnamen, Compound-Guard (`telegram-desktop` ok, `yyay` review),
+  KNOWN_SAFE-Ausnahmen (`spotifyd`, `discordo`).
+- **AurPackage-IOC im Scan-Flow** (wichtiger Fix): gebannte AUR-Paketnamen feuern
+  jetzt auch bei `scan`/`check`/`install` — vorher nur im `system`-Scan und
+  im `ioc`-Query; die Okt-Welle (byte-identischer Upstream + Name als einziger
+  Marker) wäre im Scan-Flow unsichtbar geblieben. Suffix-Normalisierung
+  (`yyay-bin`) deckt Varianten.
+- **Neue IOC-Kategorie `urls`** — Staging-/Laundering-URL-Präfixe (host + Pfad):
+  `gitflic.ru/hellscripter/install-scripts` + `codeberg.org/hellscripter/install-scripts`
+  (beide Wellen, FP-frei; bare gitflic.ru-Domain bewusst AUSGESCHLOSSEN — shared
+  Code-Host, temp.sh-Präzedenz). Token-Boundary-Matching auf refang-normalisierten
+  Zeilen.
+- **IOC-Runde 3**: 37 → **50 Indikatoren** — 16 gebannte Typosquat-Namen,
+  9 DirtyBlanket-npm-Namen, `fontd.service` als File-IOC, 2 Staging-URL-Präfixe.
+  Bewusst AUSGESCHLOSSEN (FP-Disziplin): 2-Zeichen-Namen (ay/ya), Wort-Namen
+  (hay/tay — Heuristik-Puffer), `firefox-git(-bin)` (hijacked-then-restored legit).
+- **E2E-Fixtures committed** (`tests/fixtures/malicious/aur-typosquat-2026-10/`,
+  `dirtyblanket-2026-09/`) mit Integrationstests, die die komplette
+  Erkennungskette pinnen.
+- **CLI**: `rules`-Showcase um die 4 neuen Regeln ergänzt.
+
+**Verifizierung**: 337 Tests (0 failed, 2 ignored), Release-Build clean,
+E2E-Fixtures bestätigen die vollständige Erkennungskette. Dual-LLM-Review
+(Code-Qualität + Security-Architektur) — alle HIGH/MED-Findings umgesetzt.
+
+**Abgelehnte Review-Vorschläge (FP-Disziplin, dokumentiert)**: ORPort-9001-
+Abdeckung, bare gitflic.ru-Domain-IOC, proxychains/torsocks-Regel (v2.6.1-
+Kandidat), rsync/sshpass in ATOMIC-015.
+
+**v2.6.1-Kandidaten**: `curl -o X; bash X`-Semikolon-Form (DLE-003-Erweiterung),
+structural INSTALL-005 (top-level-Statements in .install), proxychains/torsocks,
+rsync/sshpass-Pipeline-Formen.
+
 ## [2.5.3] - 2026-09-26
 
 ### Fixed — ehrliche Multi-Package-Semantik + konfigurierbare Policy (Security-Review-Follow-up)

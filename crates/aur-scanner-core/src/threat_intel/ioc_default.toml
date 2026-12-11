@@ -24,7 +24,21 @@
 #   $XDG_DATA_HOME/aur-scanner/ioc.toml  (default ~/.local/share/aur-scanner/ioc.toml)
 
 schema_version = 2
-updated = "2026-08-06"
+updated = "2026-12-11"
+
+[[campaigns]]
+id = "dirtyblanket-2026-09"
+name = "DirtyBlanket (npm SSH/AUR worm + modified CHAOS RAT)"
+date = "2026-09-29"
+description = "npm account 'dirtyblanket' published 9 typosquat packages (clones of express 5.2.1 / react 19.3.0) in 33 minutes; the preinstall hook drops a staged Linux worm hosted under Codeberg/GitFlic 'hellscripter/install-scripts', mirrored via UNPINNED web.archive.org snapshots so it survives takedowns. Payload: modified CHAOS RAT (randomized setting keys to defeat string scanners) as a fake systemd 'font rendering service' (systemd-fontd), C2 tunnelled through Tor via HTTP_PROXY. The worm steals all SSH keys, connects to every host in known_hosts (including root), backdoors every AUR package the stolen keys can push to (appends a curl|bash line to install hooks using the victim's committer identity), and republishes npm packages with .npmrc tokens. Sources: SafeDep advisory 2026-09-29, ossprey.com blog. Related: the 2026-10-13 AUR typosquat wave reused the same hellscripter/install-scripts + Wayback laundering (attribution to the same operator publicly unconfirmed as of 2026-12)."
+reference = "https://www.ossprey.com/blog/new-worm-targets-npm-and-aur"
+
+[[campaigns]]
+id = "aur-typosquat-2026-10"
+name = "AUR typosquat wave (marchos1as)"
+date = "2026-10-13"
+description = "AUR account 'marchos1as' mass-uploaded near-miss clones of trusted helpers/apps (yay, paru, Brave, Dropbox look-alikes). The upstream recipe was left byte-intact (the checksum-passing tarball was the REAL yay source); the payload rode in a committed .install file named by the PKGBUILD install= line: top-level code OUTSIDE post_install/post_upgrade (which stayed empty) fetching a shell script via an UNPINNED web.archive.org URL wrapping gitflic.ru/hellscripter/install-scripts, run as root at every pacman install/upgrade. One wave entry (firefox-git-bin) was a hijacked legitimate package instead (content rules cover it; its name is deliberately NOT blocklisted). TrustSight correlated the waves via mass-adoption/publishing metadata. Account banned and packages deleted within a day."
+reference = "https://docs.trustsight.org/reports/2026-10-14-aur-name-clone-waves/"
 
 [[campaigns]]
 id = "atomic-arch-2026-06"
@@ -58,6 +72,17 @@ reference = "https://gist.github.com/orhun/a966583226df9b160e180ecf0ea9dcb6"
 "js-digest" = "atomic-arch-2026-06"
 "lockfile-js" = "atomic-arch-2026-06"
 "nextfile-js" = "atomic-arch-2026-06"
+# 2026-09-29 DirtyBlanket typosquat batch (clones of express 5.2.1 / react
+# 19.3.0 with a worm-bearing preinstall hook). All unpublished the same day.
+"xeprews" = "dirtyblanket-2026-09"
+"express-javascript" = "dirtyblanket-2026-09"
+"express-nodejs" = "dirtyblanket-2026-09"
+"react-nodejs" = "dirtyblanket-2026-09"
+"exprdd" = "dirtyblanket-2026-09"
+"exprrdd" = "dirtyblanket-2026-09"
+"exptrdd" = "dirtyblanket-2026-09"
+"exptred" = "dirtyblanket-2026-09"
+"exptredd" = "dirtyblanket-2026-09"
 
 # File-name artifacts dropped or compiled by the payload.
 # NOTE: only unambiguously-malicious names. Generic names like "agent" or
@@ -71,6 +96,11 @@ reference = "https://gist.github.com/orhun/a966583226df9b160e180ecf0ea9dcb6"
 "hidden_pids" = "atomic-arch-2026-06"
 "hidden_names" = "atomic-arch-2026-06"
 "hidden_inodes" = "atomic-arch-2026-06"
+# [M-4 review fix] DirtyBlanket RAT systemd unit — no mainstream Linux font
+# daemon ships a unit named fontd.service; unique + permanent + FP-free.
+# The bare token `fontd` stays OUT (too generic) — that surface is covered by
+# the PERSIST-007 content rule and PERSIST-006 masquerading.
+"fontd.service" = "dirtyblanket-2026-09"
 
 # Wholly-fake packages (malicious by existence, safe to name). These never had
 # a legitimate upstream, unlike hijacked-then-reverted real packages.
@@ -78,6 +108,44 @@ reference = "https://gist.github.com/orhun/a966583226df9b160e180ecf0ea9dcb6"
 "librewolf-fix-bin" = "chaos-rat-2025-07"
 "firefox-patch-bin" = "chaos-rat-2025-07"
 "zen-browser-patched-bin" = "chaos-rat-2025-07"
+# 2026-10-13/14 marchos1as typosquat wave (account banned, packages deleted
+# within a day). Wholly-fake upload-account names, so they are "permanently
+# malicious wherever they appear". Deliberately EXCLUDED, per the design rule:
+#   ay / ya — 2-char names, hard-blocking them is a future-legit-package FP
+#     trap (the NAME-001 typosquat heuristic + explicit review covers new ones)
+#   firefox-git(-bin) — a hijacked LEGITIMATE package, restored upstream; its
+#     name is not malicious (TrustSight: carrier hash covers it, name doesn't)
+"ayy" = "aur-typosquat-2026-10"
+"uay" = "aur-typosquat-2026-10"
+"yaay" = "aur-typosquat-2026-10"
+"yat" = "aur-typosquat-2026-10"
+"yau" = "aur-typosquat-2026-10"
+"yayy" = "aur-typosquat-2026-10"
+"yqy" = "aur-typosquat-2026-10"
+"ysy" = "aur-typosquat-2026-10"
+"yya" = "aur-typosquat-2026-10"
+"yyay" = "aur-typosquat-2026-10"
+"yzy" = "aur-typosquat-2026-10"
+"paur" = "aur-typosquat-2026-10"
+"brave-origin-bin" = "aur-typosquat-2026-10"
+"bfave-bin" = "aur-typosquat-2026-10"
+"dropbpx" = "aur-typosquat-2026-10"
+"droopbox" = "aur-typosquat-2026-10"
+# [M-1 review note] The short 3-char names above are kept as permanent
+# indicators because they were wholly-fake, banned uploads — but they ARE
+# re-registrable AUR names. If a legitimate package under one of these names
+# is ever created and publicly vouched, re-review this list and the
+# IOC-001 recommendation text together (banned-name re-registration risk).
+
+# Staging/laundering URL prefixes (host + repo path). [M-4 review fix]
+# The ONE permanently-malicious, shared-by-both-campaigns indicator: the
+# 'hellscripter/install-scripts' staging repo the worm and the typosquat
+# wave both pull from. Matched at token boundaries on the refang-normalized
+# line — the bare domain (gitflic.ru) is deliberately NOT here: it is a
+# shared code host (same FP rationale as the temp.sh exclusion above).
+[urls]
+"gitflic.ru/hellscripter/install-scripts" = "dirtyblanket-2026-09"
+"codeberg.org/hellscripter/install-scripts" = "dirtyblanket-2026-09"
 
 # C2 / exfiltration domains. Populate from live feeds.
 [domains]

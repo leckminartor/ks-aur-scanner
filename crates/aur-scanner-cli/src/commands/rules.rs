@@ -218,5 +218,29 @@ fn get_builtin_rule_info() -> Vec<(&'static str, &'static str, Severity, &'stati
             Severity::High,
             "Kernel module loading or manipulation",
         ),
+        (
+            "ATOMIC-013",
+            "Archival-laundered payload (unpinned Wayback fetch)",
+            Severity::High,
+            "Fetches code via an unpinned web.archive.org snapshot — the October 2026 typosquat laundering layer",
+        ),
+        (
+            "ATOMIC-014",
+            "Tor-tunnelled proxy env",
+            Severity::High,
+            "Routes C2 through a local Tor proxy (DirtyBlanket worm, September 2026)",
+        ),
+        (
+            "ATOMIC-015",
+            "SSH-worm propagation via known_hosts",
+            Severity::High,
+            "Batches SSH against known_hosts — DirtyBlanket lateral movement shape",
+        ),
+        (
+            "PERSIST-007",
+            "Font-service systemd masquerade",
+            Severity::High,
+            "Persists a RAT as a 'font rendering' systemd service (DirtyBlanket)",
+        ),
     ]
 }

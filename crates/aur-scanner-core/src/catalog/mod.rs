@@ -252,6 +252,8 @@ pub fn analyzer_codes() -> Vec<CatalogEntry> {
           "backup= lists a security-sensitive path (sudoers/ssh/pam.d/ld.so/etc.), a persistent root-level tamper surface.", "Packages should not own/back up authentication, linker, or privilege files."),
         e("DEP-001", "Provides a core package name (dependency confusion)", High, SuspiciousMetadata, "metadata", Some("CWE-427"),
           "provides= a curated core package name from a package that is not that package's own alternate, satisfying a dependency in its place.", "Remove the provides unless this is the legitimate provider."),
+        e("NAME-001", "Possible typosquat of a trusted package name", Medium, SuspiciousMetadata, "metadata", Some("CWE-1357"),
+          "Package name is a small edit-distance variant of a widely-installed package (yay/paru/brave/dropbox/firefox/...). Review-only: near-miss names can be legitimate; the Oct 2026 marchos1as wave used near-miss names with the real upstream tarball.", "Verify the maintainer account and upstream are genuine before building."),
         // -- source analyzer (host-aware metadata) --
         e("SRC-008", "Source host differs from upstream url host", Low, NetworkSecurity, "source", None,
           "url= and a source= are both on known forges but different ones (a personal-fork-vs-upstream signal).", "Verify the source forge is the project's official one."),
@@ -324,6 +326,7 @@ mod tests {
             "META-005",
             "META-006",
             "DEP-001",
+            "NAME-001",
         ];
         let catalog = Catalog::load();
         for id in EMITTED {

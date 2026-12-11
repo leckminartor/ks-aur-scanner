@@ -1,0 +1,26 @@
+# Fixture: October 2026 AUR typosquat wave (marchos1as / yyay).
+# ILLUSTRATIVE reconstruction: the real wave shipped the byte-identical
+# legitimate yay 13.0.1 tarball (checksum clean) with the payload riding in
+# the committed yyay.install scriptlet. The payload URL here is a
+# placeholder, not working malware.
+pkgname=yyay
+pkgver=13.0.1
+pkgrel=1
+pkgdesc="Yet another Yogurt - An AUR Helper written in Go"
+arch=('x86_64')
+url="https://github.com/Jguer/yay"
+license=('GPL')
+depends=('go' 'git')
+install=yyay.install
+source=("https://github.com/Jguer/yay/archive/refs/tags/v13.0.1/yay-13.0.1.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd yay-13.0.1
+  make
+}
+
+package() {
+  cd yay-13.0.1
+  install -Dm755 yay "${pkgdir}/usr/bin/yay-bin"
+}
