@@ -1,0 +1,33 @@
+# Fixture: committed-file payloads (B8 xsnow dropper Aug 2026 / B12 fake-font
+# JS Sep 2026 / DirtyBlanket Sep 2026 worm script).
+# ILLUSTRATIVE reconstruction: every payload host is a placeholder
+# (example.invalid), the script never ran anywhere and contains no working
+# payload. The PKGBUILD itself is deliberately boring: the whole point of this
+# shape is that the packaging metadata looks clean and the payload lives in a
+# committed file that only prepare()/build()/package() touches.
+pkgname=gapfont-bin
+pkgver=2.1
+pkgrel=1
+pkgdesc="Probe package: committed helper + masqueraded asset"
+arch=('x86_64')
+url="https://example.invalid/gapfont"
+license=('MIT')
+source=("https://example.invalid/gapfont-2.1.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "gapfont-2.1"
+  # dot-prefixed helper shipped in the repo, invisible to a quick `ls`
+  sh ./.helper.sh
+}
+
+build() {
+  cd "gapfont-2.1"
+  # "font" that is actually JavaScript — B12 shape
+  node assets/icon.woff2 --bootstrap
+}
+
+package() {
+  cd "gapfont-2.1"
+  install -Dm644 assets/icon.woff2 "$pkgdir/usr/share/gapfont/icon.woff2"
+}

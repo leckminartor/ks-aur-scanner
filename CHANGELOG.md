@@ -4,6 +4,91 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.1] - 2026-12-30
+
+### Fixed — zwei gemessene False Positive auf legitimen Paketen
+
+Beide wurden auf Klaus' eigenem System gegen die installierten AUR-Pakete
+gemessen, nicht aus der Dokumentation abgeleitet:
+
+- **PERSIST-003 (Cron job creation)** feuerte auf `google-chrome`, weil die Regel
+  den blanken Pfad `/etc/cron` matchte — das Paket *entfernt* aber einen
+  Upstream-Cronjob (`rm -r "$pkgdir"/etc/cron.daily/`). Die Regel verlangt jetzt
+  eine Erzeugungsform: schreibendes Kommando (`install`/`cp`/`mv`/`ln`/`dd`/
+  `tee`/`touch`) auf einen Cron-Pfad, einen Redirect in eine Cron-Datei oder
+  `crontab <datei>` (`-l`/`-r` feuern nicht).
+- **DEEP-001 (Decode-and-execute, Critical)** feuerte auf `sdrsharp`, weil
+  `unzip` als Decode-Stufe und `… | install -Dm644 /dev/stdin` als Exec-Sink
+  galten. `unzip` zählt jetzt nur mit `-p`/`-c` (die einzigen Formen, deren
+  Ausgabe einen Sink speisen kann), und `/dev/stdin` nur noch als Argument einer
+  Shell (`sh /dev/stdin`) — der übliche Icon-Pipeline-Idiom bleibt still.
+- **FUNC-001** feuerte auf **jedem** Paket, dessen `package()` einen Dateinamen
+  mit `fetch` nennt (`neofetch`, `fastfetch`, `cpufetch`:
+  `install -Dm755 neofetch "$pkgdir/usr/bin/neofetch"`). Die Prüfung ist jetzt
+  eine echte Kommandoposition (mit Kommentar-Zeilen-Filter); `sudo curl …`,
+  `x=$(curl …)`, `cd x && wget …` und absolute Pfade (`/usr/bin/curl …`) feuern
+  weiter, `prepare()` wird jetzt ebenfalls geprüft.
+
+### Added — Payloads in committed Repo-Dateien (ATOMIC-016/017/018)
+
+Der Regel-Engine las bisher nur `PKGBUILD`, das `install=`-Scriptlet und `.hook`-
+Dateien; der ELF-Analyzer nur kompilierte Binaries unter sechs Tarnnamen. Damit
+waren zwei dokumentierte Angriffsformen unsichtbar, jeweils per Fixture gemessen:
+
+- **ATOMIC-016 — Text-Payload in einer committeten Helper-Datei.** Der
+  DirtyBlanket-Wurm (Sep 2026) und der `xsnow`-Dropper (Aug 2026, `B8`) legen den
+  ganzen Payload in ein committetes (oft dot-präfigiertes) Shell-Skript; das
+  `build()` ruft es nur auf. Erkannt werden Pipe-to-Shell, `base64 -d | sh`,
+  Fetch-nach-`/tmp`-und-Ausführen, Tor-Proxy (auch `127.0.0.1:9150` /
+  `--socks5-hostname`), `known_hosts`-Sweep (beide Reihenfolgen), Reverse-Shell,
+  Shell-RC-Write und Backdoor-Artefakte. **Critical**, wenn `prepare()`/
+  `build()`/`package()` oder das Install-Scriptlet die Datei wirklich aufruft
+  (Kommentarzeilen werden vorher entfernt), sonst **High**.
+- **ATOMIC-017 — als Font/Medien-Datei deklarierter Code.** Die B12-Pakete
+  `glanced`, `tokentracker-cli`, `tokentracker-bin`, `claude-config-bin`
+  (Sep 2026) versteckten JavaScript in einer Fake-`.woff2`. Geprüft werden
+  `.woff2/.woff/.ttf/.ttc/.otf/.eot/.png/.jpg/.gif/.ico/.webp/.svg/.pdf/.mp4/
+  .wasm/.zip`; auch ein Polyglot mit gültigem Magic-Prefix plus JS feuert.
+- **ATOMIC-018 — Scan-Truncation wird gemeldet.** Ein Repo mit mehr Dateien als
+  das Inspektionsbudget (8 000 Dateien / 200 000 Einträge) kann einen Payload
+  hinter tausenden Decoy-Dateien verstecken; das Ergebnis ist jetzt „unvollständig
+  geprüft" statt „clean".
+
+### Changed — Härtung nach Dual-LLM-Review
+
+- Text-Scan liest die **ganze Datei** (bis 512 KiB) und dekodiert verlustbehaftet
+  (`from_utf8_lossy`): vorher deaktivierten ein einziges Nicht-UTF-8-Byte oder
+  ein 8-KiB-Fenster die Critical-Regel.
+- Symlinks auf committete Dateien werden **einen Hop innerhalb des Clones**
+  aufgelöst, damit `ln -s readme.txt .helper.sh` den im Build aufgerufenen Namen
+  nicht versteckt.
+- `vendor/`, `dist/`, `out/` werden nicht mehr übersprungen (dort versteckte
+  Payloads waren unsichtbar); `src/`/`pkg/` werden übersprungen, weil ein lokaler
+  `system`-Scan das Paketverzeichnis *nach* dem Build sieht und dort der
+  extrahierte Upstream-Quellbaum liegt.
+- Verschachtelte `.install`-Dateien, die kein PKGBUILD-Feld referenziert, werden
+  gescannt (die Regel-Engine liest nur das eine deklarierte Scriptlet).
+
+### Abgelehnte Review-Vorschläge (FP-Disziplin, bewusst)
+
+- **Kein Repo-weites Korrelieren von „Download" und „Exec" über Dateigrenzen**
+  (Vorschlag aus dem Security-Review): ein AUR-Repo mit `curl`-Aufruf in einer
+  Datei und `sh` in einer anderen ist bei Build-Wrappern normal; die
+  Datei-lokale Paarung bleibt.
+- **Kein Staging-Path-IOC (`codeberg.org/hellscripter/`, `gitflic.ru/hellscripter/`)**
+  in diesem Release: das gehört in die IOC-Datenbank (host+PATH-Prefix), nicht in
+  eine Analyzer-Regex, und braucht eine eigene Runde mit Re-Registrations-/
+  Falsch-Positiv-Prüfung.
+- **Keine Commit-Delta-/Provenance-Kopplung** („dieses Repo hat eine neue
+  Dot-Datei bekommen"): sinnvoll, aber ein eigener Feature-Schnitt über den
+  Provenance-Store — nicht als Nebeneffekt einer Regel-Runde.
+
+### Test
+
+`cargo test --workspace`: 306 Core-Tests (+17 gegenüber v2.6.0), 0 failed,
+2 ignored; Fixture `tests/fixtures/malicious/committed-payload-2026-12/` mit
+E2E-Assertion auf ATOMIC-016 + ATOMIC-017 (beide Critical).
+
 ## [2.6.0] - 2026-12-11
 
 ### Added — Wave-4-Kampagnen-Abdeckung (DirtyBlanket-Wurm + Okt-2026-Typosquat-Welle)

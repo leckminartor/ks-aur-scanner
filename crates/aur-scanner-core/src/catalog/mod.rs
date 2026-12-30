@@ -225,6 +225,13 @@ pub fn analyzer_codes() -> Vec<CatalogEntry> {
         // -- elf analyzer (embedded-ELF trojan) --
         e("ATOMIC-012", "Compiled ELF binary disguised as a source tool", Critical, MaliciousCode, "elf", Some("CWE-506"),
           "The cloned source tree contains a compiled ELF binary under a benign tool name (linter/minifier/parser/assembler/translator/optimizer/validator). Critical when a build()/package() function executes or chmod+x's it (the Wave-3 embedded-ELF trojan vector); High when merely present (could be a legit product binary).", "Do NOT build; treat the host as potentially compromised."),
+        // -- committed-payload analyzer (payload in committed repo files) --
+        e("ATOMIC-016", "Payload in a committed helper script", Critical, MaliciousCode, "committed-payload", Some("CWE-506"),
+          "A committed repo file other than PKGBUILD/.install/.hook carries a payload: remote script piped into a shell, base64-decoded execution, fetch-to-/tmp-then-exec, Tor proxy tunnel, known_hosts SSH sweep, reverse shell, shell-rc edit or a backdoor artifact. Critical when prepare()/build()/package() invokes the file; High when it is unreferenced. Covers the DirtyBlanket (Sep 2026) and xsnow (Aug 2026) shape where PKGBUILD stays clean and the payload lives in a dot-prefixed helper.", "Do NOT build; report the package; treat the host as potentially compromised if it was built/installed."),
+        e("ATOMIC-017", "File declared as a media/font type is code or a binary", Critical, MaliciousCode, "committed-payload", Some("CWE-506"),
+          "A file named .woff2/.woff/.ttf/.ttc/.otf/.eot/.png/.jpg/.gif/.ico/.webp/.svg/.pdf/.mp4/.wasm/.zip(.jar) does not carry the magic bytes that extension requires and contains source-code markers (or an ELF header). A polyglot with a valid magic prefix followed by JavaScript also fires. The B12 AUR packages glanced/tokentracker-cli/tokentracker-bin/claude-config-bin (Sep 2026) shipped JavaScript inside a fake .woff2 font and ran it from the build. Critical when the build or an install hook invokes the file; High otherwise.", "Do NOT build; a file contradicting its own extension has no packaging purpose. Report and inspect the commit that added it."),
+        e("ATOMIC-018", "Committed-file scan truncated", High, Configuration, "committed-payload", None,
+          "The repo has more files/entries than the committed-file walk inspects (8000 files / 200000 entries). Files beyond the budget were not examined, so thousands of tiny decoy files can push a payload out of view and a clean result becomes inconclusive rather than reassuring.", "Review the package by hand: git ls-files, then read every file a prepare()/build()/package() line can reach."),
         // -- remote_exec analyzer --
         e("EXEC-REMOTE", "Fetches and runs external code", Critical, MaliciousCode, "remote_exec", Some("CWE-494"),
           "The package downloads and executes code from an external URL at build/install time; the scanner does not follow it (opaque boundary).", "Do not build; obtain software that ships its real code."),
@@ -315,6 +322,9 @@ mod tests {
             "DEEP-001",
             "DEEP-002",
             "ATOMIC-012",
+            "ATOMIC-016",
+            "ATOMIC-017",
+            "ATOMIC-018",
             "EXEC-REMOTE",
             "TI-VT-001",
             "TI-URLHAUS-001",

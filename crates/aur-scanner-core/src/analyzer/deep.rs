@@ -18,8 +18,14 @@ lazy_static! {
     /// A decoding/decompression operation that produces executable text.
     /// `(?i)` so `BASE64`/`XXD`/`OpenSSL` case variants cannot evade the decode
     /// step (audit HI-6) -- these are all command names, none case-canonical.
+    ///
+    /// [FP fix] `unzip` only counts when it prints to stdout (`-p`/`-c`), the
+    /// only forms whose output can feed an execute sink. A plain
+    /// `unzip -q -o x.zip` (and `makedepends=(unzip)`) extracted a tree, which
+    /// made every extract-then-install package with a `... | install /dev/stdin`
+    /// line look like a decode->execute payload (measured: `sdrsharp`).
     static ref DECODE: Regex = Regex::new(
-        r"(?i)base64\s+(-d|--decode|-[a-zA-Z]*d)|xxd\s+-r|\bbase32\s+-d|openssl\s+enc\s+.*-d|(gunzip|zcat|xz\s+-d|\bunzip)\b|\btr\s+.*\|"
+        r"(?i)base64\s+(-d|--decode|-[a-zA-Z]*d)|xxd\s+-r|\bbase32\s+-d|openssl\s+enc\s+.*-d|(gunzip|zcat|xz\s+-d)\b|\bunzip\s+-[a-zA-Z]*[pc]\b|\btr\s+.*\|"
     ).unwrap();
     /// Hex-escaped payloads (several escapes, not an isolated byte). Intentionally
     /// case-sensitive: a bash ANSI-C escape is lowercase `\x`; the hex digits
@@ -30,7 +36,7 @@ lazy_static! {
     /// like `sh`/`bash` (defect #6). `(?i)` so `BASH`/`EVAL`/`SH -c` case variants
     /// cannot evade the exec sink (audit HI-6).
     static ref EXEC_SINK: Regex = Regex::new(&format!(
-        r"(?i)\|\s*{SHELL_LAUNCHER}{SHELL_PATH}\b{SHELLS}\b|\beval\b|{SHELL_LAUNCHER}{SHELL_PATH}\b{SHELLS}\b\s+-c\b|{SHELL_LAUNCHER}{SHELL_PATH}\b{SHELLS}\b\s*<<<|source\s+/dev/stdin|/dev/stdin"
+        r"(?i)\|\s*{SHELL_LAUNCHER}{SHELL_PATH}\b{SHELLS}\b|\beval\b|{SHELL_LAUNCHER}{SHELL_PATH}\b{SHELLS}\b\s+-c\b|{SHELL_LAUNCHER}{SHELL_PATH}\b{SHELLS}\b\s*<<<|source\s+/dev/stdin|{SHELL_LAUNCHER}{SHELL_PATH}\b{SHELLS}\b\s+[\x22\x27]?/dev/stdin"
     )).unwrap();
     /// A long base64-looking blob in a single assignment/string. Intentionally
     /// case-sensitive: this matches the canonical Base64 ALPHABET, not a keyword,
@@ -235,5 +241,42 @@ mod tests {
         let text = "install -Dm644 <(echo Zm9v | base64 -d) \"$pkgdir/etc/foo\"";
         let findings = a.analyze_text(text, Path::new("PKGBUILD"));
         assert!(!findings.iter().any(|f| f.id == "DEEP-001"));
+    }
+
+    /// FP regression (measured on the real `sdrsharp` PKGBUILD): a plain
+    /// `unzip -q -o x.zip` extraction plus a `... | install -Dm644 /dev/stdin`
+    /// icon pipeline is an ordinary Windows-binary package, not a
+    /// decode->execute payload. Neither `unzip` (no `-p`/`-c`) nor
+    /// `/dev/stdin` as an `install` operand is a decode or an exec sink.
+    #[test]
+    fn extract_archive_and_pipe_into_install_is_not_deep001() {
+        let a = DeepAnalyzer::new();
+        let text = "prepare() {\n  unzip -q -o app.zip -d app\n}\n\
+                    package() {\n  wrestool -x -t14 app.exe | icotool -x -w 64 -o - - | \
+                    install -Dm644 \\\n    /dev/stdin \"$pkgdir/usr/share/icons/app.png\"\n}\n";
+        let findings = a.analyze_text(text, Path::new("PKGBUILD"));
+        assert!(
+            !findings.iter().any(|f| f.id == "DEEP-001"),
+            "extract + /dev/stdin install must not look like decode->exec: {findings:?}"
+        );
+    }
+
+    /// The tightening must not open an evasion hole: `unzip -p` prints to
+    /// stdout and `sh /dev/stdin` still executes dynamically produced text.
+    #[test]
+    fn unzip_to_stdout_and_shell_stdin_still_fire() {
+        let a = DeepAnalyzer::new();
+        for text in [
+            "unzip -p payload.zip run.sh | sh\n",
+            "unzip -c payload.zip | bash\n",
+            "p=$(echo aGVsbG8= | base64 -d)\nsh /dev/stdin <<< \"$p\"\n",
+            "p=$(echo aGVsbG8= | base64 -d)\nbash /dev/stdin\n",
+        ] {
+            let findings = a.analyze_text(text, Path::new("PKGBUILD"));
+            assert!(
+                findings.iter().any(|f| f.id == "DEEP-001"),
+                "expected DEEP-001 for {text:?}: {findings:?}"
+            );
+        }
     }
 }

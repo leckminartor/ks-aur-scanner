@@ -73,6 +73,7 @@ impl Scanner {
             Arc::new(analyzer::PrivilegeAnalyzer::new()),
             Arc::new(analyzer::MetadataAnalyzer::new()),
             Arc::new(analyzer::ElfAnalyzer::new()),
+            Arc::new(analyzer::CommittedPayloadAnalyzer::new()),
         ];
 
         // Opt-in, networked threat-intel analyzer. Added ONLY when the operator
@@ -547,5 +548,40 @@ mod tests {
                 "expected {expected} in DirtyBlanket fixture: {ids:?}"
             );
         }
+    }
+
+    /// End-to-end fixture for the committed-file payload shapes: the PKGBUILD
+    /// is clean, the payload rides in a dot-prefixed helper script (ATOMIC-016,
+    /// B8 xsnow / DirtyBlanket) and in a fake `.woff2` that is really JS
+    /// (ATOMIC-017, B12). Both are invoked from prepare()/build(), so both must
+    /// be Critical.
+    #[tokio::test]
+    async fn test_scan_committed_payload_fixture_both_shapes() {
+        let scanner = Scanner::with_defaults().unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/malicious/committed-payload-2026-12/committed-helper");
+        if !fixture.join("PKGBUILD").exists() {
+            return;
+        }
+        let result = scanner.scan_directory(&fixture).await.unwrap();
+        let ids: Vec<&str> = result.findings.iter().map(|f| f.id.as_str()).collect();
+        for expected in ["ATOMIC-016", "ATOMIC-017"] {
+            let finding = result
+                .findings
+                .iter()
+                .find(|f| f.id == expected)
+                .unwrap_or_else(|| panic!("expected {expected} in committed-payload fixture: {ids:?}"));
+            assert_eq!(
+                finding.severity,
+                crate::types::Severity::Critical,
+                "{expected} must be Critical when the build invokes the file"
+            );
+        }
+        // The PKGBUILD text itself is harmless: the point of this fixture is
+        // that no PKGBUILD-level rule carries the detection.
+        assert!(
+            !ids.contains(&"OBF-007"),
+            "fixture must not rely on obfuscation rules: {ids:?}"
+        );
     }
 }

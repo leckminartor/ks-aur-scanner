@@ -583,6 +583,12 @@ NeedsTargets
 | `ATOMIC-010` | Cloud metadata endpoint exfiltration | Credential Theft | rules | CWE-522 |
 | `ATOMIC-011` | Embedded ELF helper execution in build()/package() (no sudo) | Malicious Code | rules | CWE-506 |
 | `ATOMIC-012` | Compiled ELF binary disguised as a source tool | Malicious Code | elf | CWE-506 |
+| `ATOMIC-013` | Archival-laundered payload delivery (unpinned Wayback fetch) | Malicious Code | rules | CWE-506 |
+| `ATOMIC-014` | Tor-tunnelled proxy env (local Tor Socks/HTTP proxy) | Network Security | rules | CWE-506 |
+| `ATOMIC-015` | SSH-worm propagation via known_hosts | Malicious Code | rules | CWE-506 |
+| `ATOMIC-016` | Payload in a committed helper script | Malicious Code | committed-payload | CWE-506 |
+| `ATOMIC-017` | File declared as a media/font type is code or a binary | Malicious Code | committed-payload | CWE-506 |
+| `ATOMIC-018` | Committed-file scan truncated (repo exceeds inspection budget) | Configuration | committed-payload | - |
 | `BROWSER-001` | Browser profile access | Credential Theft | rules | CWE-522 |
 | `BROWSER-002` | Browser database access | Credential Theft | rules | CWE-522 |
 | `CRED-001` | SSH key access | Credential Theft | rules | CWE-522 |
